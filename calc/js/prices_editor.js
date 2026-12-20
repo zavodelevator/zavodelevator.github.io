@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var src = null, orig = {}, cur = {}, ai = {}, onlyChanged = false, onlyAi = false, open = {};
-  var AI_LBL = { own: 'з ваших таблиць', web: 'з інтернету', estimate: 'оцінка Claude' };
+  var AI_LBL = { own: 'з ваших таблиць', web: 'з інтернету', estimate: 'оцінка — замінити' };
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function num(v) { var n = parseFloat(String(v).replace(',', '.').replace(/\s/g, '')); return isNaN(n) ? 0 : n; }

@@ -252,7 +252,7 @@
       return '<tr><td>' + esc(i.label) + '</td><td class="text-right">' + esc(i.value) + '</td></tr>';
     }).join('');
     var nAi = Object.keys(aiPaths).filter(function (p) { return original[p.split('.')[0]] !== undefined; }).length;
-    var aiBanner = nAi ? '<div class="alert py-1 px-2 small mb-2 ai-banner">✎ ' + nAi + ' цін на цій сторінці заповнив Claude (з ваших таблиць, інтернету або оцінка) — вони <b>жовті</b> в «⚙ Параметри» і в <a href="prices.html">⚙ Ціни</a>. Перевірте перед відправкою клієнту.</div>' : '';
+    var aiBanner = nAi ? '<div class="alert py-1 px-2 small mb-2 ai-banner">✎ ' + nAi + ' цін на цій сторінці заповнив Claude (з ваших таблиць, інтернету або оцінка) — вони <b>жовті</b> в «⚙ Параметри» і в <a href="prices.html">⚙ Ціни</a>. Оцінки позначено «оцінка — замінити» (повний список — calc/prices/ESTIMATES.md). Перевірте перед відправкою клієнту.</div>' : '';
     var warn = (out.warnings || []).map(function (w) {
       return '<div class="alert alert-warning py-1 px-2 small mb-2">' + esc(w) + '</div>';
     }).join('');
