@@ -6,6 +6,7 @@ const SP_MOVE_READ = "https://script.google.com/macros/s/AKfycbyWDKmixxIOMG-ci3e
 const SP_WRITE = "https://script.google.com/macros/s/AKfycbxitVPkElsXFU19qbN09FCT2kHYDoTYpfG05z84ltlzUf7XpILyiaUAktt9Eyb7v1KzLg/exec";
 const STOCK_API = ""; // <-- URL web app з apps_script/sklad_api.gs
 
+const AUTH_REQUIRED = false; // тимчасово без паролів; true — коли в sklad_api.gs увімкнуть паролі
 const LS_LOCAL = "strip_local_moves";
 let auth = JSON.parse(sessionStorage.getItem("stock_auth") || "null"); // {token,user,name,scopes}
 let stock = "spiral", writeoff = false, items = [], moves = {}, apiNote = "";
@@ -36,14 +37,14 @@ const apiGet = sheet => getJson(`${STOCK_API}?sheet=${sheet}&token=${encodeURICo
   return r;
 });
 
-async function login(pw) {
+async function login(pw, user) {
   // text/plain — «проста» CORS-заявка без preflight; Apps Script повертає JSON
-  const r = await fetch(STOCK_API, { method: "POST", body: JSON.stringify({ action: "login", password: pw }) });
+  const r = await fetch(STOCK_API, { method: "POST", body: JSON.stringify({ action: "login", password: pw, user }) });
   return r.json();
 }
 function logout() { auth = null; sessionStorage.removeItem("stock_auth"); showLogin(); }
 function showLogin(msg) {
-  $("#loginErr").text(msg || ""); $("#loginBox").show(); $("#app").hide(); $("#pw").val("").focus();
+  $("#loginErr").text(msg || ""); $("#loginBox").show(); $("#pwWrap").toggle(AUTH_REQUIRED); $("#userPick").toggle(!AUTH_REQUIRED); $("#app").hide(); $("#pw").val("").focus();
 }
 function applyAuth() {
   $("#loginBox").hide(); $("#app").show();
@@ -160,8 +161,8 @@ $(function () {
     if (!STOCK_API) return $("#loginErr").text("Сервер складу ще не розгорнуто (STOCK_API)");
     $("#loginErr").text("Перевірка…");
     try {
-      const r = await login($("#pw").val());
-      if (!r.ok) return $("#loginErr").text(r.error === "locked" ? "Забагато спроб, зачекайте 15 хв" : "Невірний пароль");
+      const r = await login($("#pw").val(), $("#userPick").val());
+      if (!r.ok) return $("#loginErr").text(r.error === "locked" ? "Забагато спроб, зачекайте 15 хв" : AUTH_REQUIRED ? "Невірний пароль" : "Невідомий користувач");
       auth = r; sessionStorage.setItem("stock_auth", JSON.stringify(r)); applyAuth();
     } catch (err) { $("#loginErr").text("Помилка зв'язку: " + err.message); }
   });

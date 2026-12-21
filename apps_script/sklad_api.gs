@@ -87,6 +87,9 @@ var USERS = {
   viktor: { name: 'Бурилко Віктор', scopes: ['strip'] },
   andriy: { name: 'Павленко Андрій', scopes: ['segment'] }
 };
+// ТИМЧАСОВО без паролів: вхід лише вибором працівника, операції все одно пишуться на нього.
+// Щоб увімкнути паролі: виконати setPasswords() і поставити AUTH_REQUIRED = true (і в sclad_stock.js теж).
+var AUTH_REQUIRED = false;
 var TOKEN_TTL = 6 * 3600; // сек
 
 function hash_(pw) {
@@ -109,7 +112,11 @@ function setPasswords() {
   });
 }
 
-function login_(password) {
+function login_(password, userKey) {
+  if (!AUTH_REQUIRED) {
+    if (!USERS[userKey]) return { ok: false, error: 'bad user' };
+    return { ok: true, token: 'open-' + userKey, user: userKey, name: USERS[userKey].name, scopes: USERS[userKey].scopes };
+  }
   var cache = CacheService.getScriptCache();
   if (Number(cache.get('fails') || 0) >= 5) return { ok: false, error: 'locked' };
   var h = hash_(String(password || '')), props = PropertiesService.getScriptProperties(), found = null;
@@ -123,6 +130,10 @@ function login_(password) {
 
 function auth_(token, scope) {
   if (!token) return null;
+  if (!AUTH_REQUIRED) {
+    var k = String(token).replace(/^open-/, '');
+    return String(token).indexOf('open-') === 0 && USERS[k] && USERS[k].scopes.indexOf(scope) >= 0 ? k : null;
+  }
   var u = CacheService.getScriptCache().get('tok_' + token);
   return u && USERS[u].scopes.indexOf(scope) >= 0 ? u : null;
 }
@@ -143,7 +154,7 @@ function doGet(e) {
 function doPost(e) {
   var p;
   try { p = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: 'bad json' }); }
-  if (p.action === 'login') return json_(login_(p.password));
+  if (p.action === 'login') return json_(login_(p.password, p.user));
   var base = MOVE_SHEETS[p.sheet];
   if (!base) return json_({ ok: false, error: 'bad sheet' });
   var user = auth_(p.token, base);

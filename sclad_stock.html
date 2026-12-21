@@ -23,8 +23,13 @@
 
   <div id="loginBox" class="card p-3 my-4" style="max-width:360px;display:none">
     <form id="loginForm">
-      <label for="pw"><b>Вхід на склад</b> — введіть пароль</label>
-      <input id="pw" type="password" class="form-control mb-2" autocomplete="current-password" required>
+      <label for="pw"><b>Вхід на склад</b></label>
+      <select id="userPick" class="form-control mb-2">
+        <option value="nadiya">Козакевич Надія Павлівна (завсклад)</option>
+        <option value="viktor">Бурилко Віктор (штрипс)</option>
+        <option value="andriy">Павленко Андрій (сегменти)</option>
+      </select>
+      <div id="pwWrap"><input id="pw" type="password" class="form-control mb-2" autocomplete="current-password" placeholder="Пароль"></div>
       <button class="btn btn-primary btn-block">Увійти</button>
       <div id="loginErr" class="text-danger small mt-2"></div>
     </form>
