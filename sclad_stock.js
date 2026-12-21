@@ -1,13 +1,17 @@
 // Склад: спіралі / сегменти / штрипс — залишки + режим списання.
-// Спіралі читаються/пишуться через наявні Apps Script (як sclad_sp_send.js).
-// Сегменти і штрипс — через apps_script/sklad_api.gs (вставити URL у STOCK_API).
+// Усе через наявні Apps Script (нового скрипта немає):
+//  - реєстр спіралей: SP_READ; реєстр сегментів/штрипсу — статичні файли *_seed.js (початкові залишки);
+//  - рух (прихід/списання) усіх трьох складів — один аркуш move: SP_MOVE_READ / SP_WRITE.
+//    id руху: спіраль = n_p, сегмент = SEG-<рядок аркуша segment>, штрипс = STR-<n_p>.
 const SP_READ = "https://script.google.com/macros/s/AKfycby1pO_94xtHo1m6LhtMEB8RlsBt6XkIq3FNSgTktGHn0xHmTrPjuJiNLy0CminF7t-YtQ/exec";
 const SP_MOVE_READ = "https://script.google.com/macros/s/AKfycbyWDKmixxIOMG-ci3evfbLorrkXX41_bP6qmAWqR24Y_36HAZ6bnfYJ7OZwKjs_Dwi9Zw/exec";
 const SP_WRITE = "https://script.google.com/macros/s/AKfycbxitVPkElsXFU19qbN09FCT2kHYDoTYpfG05z84ltlzUf7XpILyiaUAktt9Eyb7v1KzLg/exec";
-const STOCK_API = ""; // <-- URL web app з apps_script/sklad_api.gs
-
-const AUTH_REQUIRED = false; // тимчасово без паролів; true — коли в sklad_api.gs увімкнуть паролі
-const LS_LOCAL = "strip_local_moves";
+// Тимчасово без паролів: вибір користувача. Паролі/права — пізніше (CRM-вхід).
+const USERS = {
+  nadiya: { name: "Козакевич Надія Павлівна", scopes: ["spiral", "segment", "strip"] },
+  viktor: { name: "Бурилко Віктор", scopes: ["strip"] },
+  andriy: { name: "Павленко Андрій", scopes: ["segment"] }
+};
 let auth = JSON.parse(sessionStorage.getItem("stock_auth") || "null"); // {token,user,name,scopes}
 let stock = "spiral", writeoff = false, items = [], moves = {}, apiNote = "";
 
@@ -32,19 +36,9 @@ function adjust(base, id) {
   return (moves[id] || []).reduce((s, m) => s + num(m.dt) - num(m.kt), base);
 }
 
-const apiGet = sheet => getJson(`${STOCK_API}?sheet=${sheet}&token=${encodeURIComponent(auth.token)}`).then(r => {
-  if (r && r.error === "unauthorized") { logout(); throw new Error("сесія завершена, увійдіть знову"); }
-  return r;
-});
-
-async function login(pw, user) {
-  // text/plain — «проста» CORS-заявка без preflight; Apps Script повертає JSON
-  const r = await fetch(STOCK_API, { method: "POST", body: JSON.stringify({ action: "login", password: pw, user }) });
-  return r.json();
-}
 function logout() { auth = null; sessionStorage.removeItem("stock_auth"); showLogin(); }
 function showLogin(msg) {
-  $("#loginErr").text(msg || ""); $("#loginBox").show(); $("#pwWrap").toggle(AUTH_REQUIRED); $("#userPick").toggle(!AUTH_REQUIRED); $("#app").hide(); $("#pw").val("").focus();
+  $("#loginErr").text(msg || ""); $("#loginBox").show(); $("#pwWrap").hide(); $("#userPick").show(); $("#app").hide();
 }
 function applyAuth() {
   $("#loginBox").hide(); $("#app").show();
@@ -74,22 +68,19 @@ async function load() {
         saldo: adjust(num(x.saldo_prc), String(x.n_p)), unit: "шт", step: 1, len: num(x.l)
       }));
     } else if (stock === "segment") {
-      const [a, mv] = await Promise.all([apiGet("segment"), apiGet("segment_move")]);
-      moves = groupMoves(mv);
-      items = a.filter(x => x.dd !== "" && x.dd != null).map(x => ({
-        id: String(x.id), sort: [num(x.dd), num(x.d), num(x.p)],
-        label: `${x.dd}/${x.d}/${x.p}/${x.l_r === "Права" ? "R" : "L"} S-${x.s}мм`,
-        sub: "сегмент", place: x.postion || "", code: String(x.id),
-        saldo: adjust(num(x.on_st_prc), String(x.id)), unit: "шт", step: 1
+      moves = groupMoves(await getJson(SP_MOVE_READ));
+      items = SEGMENT_SEED.map(x => ({
+        id: x.id, sort: [x.dd, x.d, x.p],
+        label: `${x.dd}/${x.d}/${x.p}/${x.lr === "Права" ? "R" : x.lr === "Ліва" ? "L" : "?"} S-${x.s}мм`,
+        sub: "сегмент", place: x.pos || "", code: x.id,
+        saldo: adjust(x.base, x.id), unit: "шт", step: 1
       }));
     } else {
-      let src, mv;
-      [src, mv] = await Promise.all([apiGet("strip"), apiGet("strip_move")]);
-      moves = groupMoves(mv);
-      items = src.map(x => ({
-        id: String(x.n_p), sort: [num(x.width), num(x.thickness), 0],
+      moves = groupMoves(await getJson(SP_MOVE_READ));
+      items = STRIP_SEED.map(x => ({
+        id: "STR-" + x.n_p, sort: [num(x.width), num(x.thickness), 0],
         label: x.name, sub: `${x.thickness}×${x.width}`, place: "", code: String(x.n_p),
-        saldo: r3(adjust(num(x.on_start), String(x.n_p))), unit: x.unit, step: x.unit === "т" ? 0.001 : 1,
+        saldo: r3(adjust(num(x.on_start), "STR-" + x.n_p)), unit: x.unit, step: x.unit === "т" ? 0.001 : 1,
         price: num(x.price)
       }));
     }
@@ -136,35 +127,24 @@ async function doOp(id) {
   if (!confirm(`${type === "kt" ? "СПИСАТИ" : "ПРИЙНЯТИ"} ${qty} ${it.unit}\n${it.label}\nПідпис: ${signer}`)) return;
   const mv = { timestamp: new Date().toISOString(), id, description: `${it.code}) ${it.label} ${it.sub}`, dt: type === "dt" ? qty : 0, kt: type === "kt" ? qty : 0, note, user: signer };
   try {
-    if (stock === "spiral") {
-      const fd = new FormData();
-      ["timestamp", "id", "description", "dt", "kt"].forEach(k => fd.append(k, mv[k]));
-      fd.append("note", `[${signer}] ${note}`.trim()); fd.append("email", "");
-      await fetch(SP_WRITE, { method: "POST", body: fd, mode: "no-cors" });
-    } else {
-      const res = await (await fetch(STOCK_API, { method: "POST", body: JSON.stringify({ ...mv, action: "move", sheet: stock + "_move", token: auth.token }) })).json();
-      if (!res.ok) {
-        if (res.error === "unauthorized") { logout(); return; }
-        return alert("Сервер відхилив: " + res.error + (res.balance !== undefined ? ` (залишок ${res.balance})` : ""));
-      }
-    }
+    const fd = new FormData();
+    ["timestamp", "id", "description", "dt", "kt"].forEach(k => fd.append(k, mv[k]));
+    fd.append("note", `[${signer}] ${note}`.trim()); fd.append("email", "");
+    await fetch(SP_WRITE, { method: "POST", body: fd, mode: "no-cors" });
   } catch (e) { return alert("Помилка відправки: " + e.message); }
   (moves[id] = moves[id] || []).push(mv);
   it.saldo = r3(it.saldo + mv.dt - mv.kt);
   render();
-  setTimeout(load, stock === "spiral" ? 4000 : 500); // звірка з таблицею
+  setTimeout(load, 4000); // звірка з таблицею
 }
 
 $(function () {
-  $("#loginForm").on("submit", async function (e) {
+  $("#loginForm").on("submit", function (e) {
     e.preventDefault();
-    if (!STOCK_API) return $("#loginErr").text("Сервер складу ще не розгорнуто (STOCK_API)");
-    $("#loginErr").text("Перевірка…");
-    try {
-      const r = await login($("#pw").val(), $("#userPick").val());
-      if (!r.ok) return $("#loginErr").text(r.error === "locked" ? "Забагато спроб, зачекайте 15 хв" : AUTH_REQUIRED ? "Невірний пароль" : "Невідомий користувач");
-      auth = r; sessionStorage.setItem("stock_auth", JSON.stringify(r)); applyAuth();
-    } catch (err) { $("#loginErr").text("Помилка зв'язку: " + err.message); }
+    const u = USERS[$("#userPick").val()];
+    if (!u) return $("#loginErr").text("Невідомий користувач");
+    auth = { user: $("#userPick").val(), name: u.name, scopes: u.scopes };
+    sessionStorage.setItem("stock_auth", JSON.stringify(auth)); applyAuth();
   });
   $("#logoutBtn").on("click", logout);
   $("#stockSwitch input").on("change", function () {
