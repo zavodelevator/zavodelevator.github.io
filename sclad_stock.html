@@ -24,17 +24,13 @@
   <div id="loginBox" class="card p-3 my-4" style="max-width:360px;display:none">
     <form id="loginForm">
       <label for="pw"><b>Вхід на склад</b></label>
-      <select id="userPick" class="form-control mb-2">
-        <option value="nadiya">Козакевич Надія Павлівна (завсклад)</option>
-        <option value="viktor">Бурилко Віктор (штрипс)</option>
-        <option value="andriy">Павленко Андрій (сегменти)</option>
-      </select>
-      <div id="pwWrap"><input id="pw" type="password" class="form-control mb-2" autocomplete="current-password" placeholder="Пароль"></div>
+      <div id="pwWrap"><input id="pw" type="password" class="form-control mb-2" autocomplete="current-password" placeholder="Ваш пароль" autofocus></div>
       <button class="btn btn-primary btn-block">Увійти</button>
       <div id="loginErr" class="text-danger small mt-2"></div>
     </form>
   </div>
   <div id="app" style="display:none">
+    <div class="text-right small p-2">Користувач: <b id="who"></b> · <a href="#" id="logoutBtn">вийти</a></div>
   <!-- Перемикач залишків: спіралі / сегменти / штрипс -->
   <div class="btn-group btn-group-toggle mb-2" id="stockSwitch">
     <label class="btn btn-outline-primary active"><input type="radio" name="stock" value="spiral" checked> Спіралі</label>
@@ -50,8 +46,7 @@
         <option value="kt">Списання</option>
         <option value="dt">Прихід</option>
       </select>
-      <span class="mr-2 small">Підпис: <b id="who"></b> <a href="#" id="logoutBtn">вийти</a></span>
-      <input id="opNote" class="form-control form-control-sm mr-2" placeholder="Примітка / замовлення">
+            <input id="opNote" class="form-control form-control-sm mr-2" placeholder="Примітка / замовлення">
     </span>
     <span id="apiState" class="small text-muted ml-auto"></span>
   </div>
