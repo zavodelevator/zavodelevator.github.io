@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <title>Склад: спіралі, сегменти, штрипс</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+  <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.3.1/css/bootstrap.min.css" integrity="sha384-ggOyR0iXCbMQv3Xipma34MD+dH/1fQ784/j6cY/iJTQUOhcWr7x9JvoRxT2MZw1T" crossorigin="anonymous">
+  <style>
+    body.writeoff-mode #modebar { background: #fdecea; border-color: #dc3545; }
+    #modebar { border: 2px solid #28a745; border-radius: 6px; padding: 8px 12px; background: #eaf6ec; }
+    .qty-in { width: 110px; }
+    td.num, th.num { text-align: right; white-space: nowrap; }
+    tr.zero td { color: #999; }
+    .hist { font-size: 12px; color: #555; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <nav class="navbar navbar-light bg-light mb-2">
+    <a class="navbar-brand" href="https://agrohelix.com.ua/">Agrohelix</a>
+    <a class="nav-link" href="sclad_sp2.html">Спіралі (старий вигляд)</a>
+  </nav>
+
+  <!-- Перемикач залишків: спіралі / сегменти / штрипс -->
+  <div class="btn-group btn-group-toggle mb-2" id="stockSwitch">
+    <label class="btn btn-outline-primary active"><input type="radio" name="stock" value="spiral" checked> Спіралі</label>
+    <label class="btn btn-outline-primary"><input type="radio" name="stock" value="segment"> Сегменти</label>
+    <label class="btn btn-outline-primary"><input type="radio" name="stock" value="strip"> Штрипс</label>
+  </div>
+
+  <!-- Кнопка режиму: Залишки ⇄ Списання -->
+  <div id="modebar" class="d-flex flex-wrap align-items-center mb-2">
+    <button type="button" id="modeBtn" class="btn btn-success mr-3">Режим: залишки</button>
+    <span id="woFields" style="display:none" class="form-inline">
+      <select id="opType" class="form-control form-control-sm mr-2">
+        <option value="kt">Списання</option>
+        <option value="dt">Прихід</option>
+      </select>
+      <input id="signer" class="form-control form-control-sm mr-2" placeholder="Підпис (хто списує)">
+      <input id="opNote" class="form-control form-control-sm mr-2" placeholder="Примітка / замовлення">
+    </span>
+    <span id="apiState" class="small text-muted ml-auto"></span>
+  </div>
+
+  <form class="form-inline mb-2" onsubmit="return false;">
+    <input type="text" class="form-control mr-2" id="q" placeholder="Фільтр: 75 27 / 4x60 / 000006020">
+    <button type="button" class="btn btn-info mr-3" id="goBtn">Фільтрувати</button>
+    <div class="custom-control custom-checkbox mr-3">
+      <input type="checkbox" class="custom-control-input" id="onlyStock" checked>
+      <label class="custom-control-label" for="onlyStock">Лише з залишком</label>
+    </div>
+    <div class="custom-control custom-checkbox">
+      <input type="checkbox" class="custom-control-input" id="showHist">
+      <label class="custom-control-label" for="showHist">Історія руху</label>
+    </div>
+  </form>
+
+  <div id="summary" class="mb-2 font-weight-bold"></div>
+  <div class="table-responsive"><table class="table table-sm" id="tbl"><thead></thead><tbody></tbody></table></div>
+</div>
+<script src="https://ajax.googleapis.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
+<script src="sclad_stock_strip_seed.js"></script>
+<script src="sclad_stock.js"></script>
+</body>
+</html>
