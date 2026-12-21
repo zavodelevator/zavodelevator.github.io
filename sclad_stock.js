@@ -7,6 +7,7 @@ const SP_WRITE = "https://script.google.com/macros/s/AKfycbxitVPkElsXFU19qbN09FC
 const STOCK_API = ""; // <-- URL web app з apps_script/sklad_api.gs
 
 const LS_LOCAL = "strip_local_moves";
+let auth = JSON.parse(sessionStorage.getItem("stock_auth") || "null"); // {token,user,name,scopes}
 let stock = "spiral", writeoff = false, items = [], moves = {}, apiNote = "";
 
 const r3 = n => Math.round(n * 1000) / 1000;
@@ -30,6 +31,34 @@ function adjust(base, id) {
   return (moves[id] || []).reduce((s, m) => s + num(m.dt) - num(m.kt), base);
 }
 
+const apiGet = sheet => getJson(`${STOCK_API}?sheet=${sheet}&token=${encodeURIComponent(auth.token)}`).then(r => {
+  if (r && r.error === "unauthorized") { logout(); throw new Error("сесія завершена, увійдіть знову"); }
+  return r;
+});
+
+async function login(pw) {
+  // text/plain — «проста» CORS-заявка без preflight; Apps Script повертає JSON
+  const r = await fetch(STOCK_API, { method: "POST", body: JSON.stringify({ action: "login", password: pw }) });
+  return r.json();
+}
+function logout() { auth = null; sessionStorage.removeItem("stock_auth"); showLogin(); }
+function showLogin(msg) {
+  $("#loginErr").text(msg || ""); $("#loginBox").show(); $("#app").hide(); $("#pw").val("").focus();
+}
+function applyAuth() {
+  $("#loginBox").hide(); $("#app").show();
+  $("#who").text(auth.name);
+  $("#stockSwitch label").each(function () {
+    const v = $(this).find("input").val(), ok = auth.scopes.includes(v);
+    $(this).toggle(ok);
+  });
+  if (!auth.scopes.includes(stock)) {
+    stock = auth.scopes[0];
+    $("#stockSwitch label").removeClass("active").has(`input[value="${stock}"]`).addClass("active").find("input").prop("checked", true);
+  }
+  load();
+}
+
 async function load() {
   $("#tbl tbody").html('<tr><td colspan="9">Завантаження…</td></tr>');
   apiNote = "";
@@ -44,8 +73,7 @@ async function load() {
         saldo: adjust(num(x.saldo_prc), String(x.n_p)), unit: "шт", step: 1, len: num(x.l)
       }));
     } else if (stock === "segment") {
-      if (!STOCK_API) throw new Error("STOCK_API не задано (розгорніть apps_script/sklad_api.gs)");
-      const [a, mv] = await Promise.all([getJson(STOCK_API + "?sheet=segment"), getJson(STOCK_API + "?sheet=segment_move")]);
+      const [a, mv] = await Promise.all([apiGet("segment"), apiGet("segment_move")]);
       moves = groupMoves(mv);
       items = a.filter(x => x.dd !== "" && x.dd != null).map(x => ({
         id: String(x.id), sort: [num(x.dd), num(x.d), num(x.p)],
@@ -55,12 +83,7 @@ async function load() {
       }));
     } else {
       let src, mv;
-      if (STOCK_API) {
-        [src, mv] = await Promise.all([getJson(STOCK_API + "?sheet=strip"), getJson(STOCK_API + "?sheet=strip_move")]);
-      } else {
-        src = STRIP_SEED; mv = JSON.parse(localStorage.getItem(LS_LOCAL) || "[]");
-        apiNote = "режим без сервера: залишки з інвентаризації 21.12.2026, списання лише в цьому браузері";
-      }
+      [src, mv] = await Promise.all([apiGet("strip"), apiGet("strip_move")]);
       moves = groupMoves(mv);
       items = src.map(x => ({
         id: String(x.n_p), sort: [num(x.width), num(x.thickness), 0],
@@ -106,12 +129,10 @@ async function doOp(id) {
   const it = items.find(x => x.id === id);
   const inp = $(`.qty-in[data-id="${CSS.escape(id)}"]`);
   const qty = r3(num(inp.val()));
-  const type = $("#opType").val(), signer = $("#signer").val().trim(), note = $("#opNote").val().trim();
+  const type = $("#opType").val(), signer = auth.name, note = $("#opNote").val().trim();
   if (!(qty > 0)) return alert("Вкажіть кількість більше 0");
-  if (!signer) return alert("Вкажіть підпис — хто виконує операцію");
   if (type === "kt" && qty > it.saldo + 1e-9) return alert(`Недостатньо: залишок ${it.saldo} ${it.unit}`);
   if (!confirm(`${type === "kt" ? "СПИСАТИ" : "ПРИЙНЯТИ"} ${qty} ${it.unit}\n${it.label}\nПідпис: ${signer}`)) return;
-  localStorage.setItem("stock_signer", signer);
   const mv = { timestamp: new Date().toISOString(), id, description: `${it.code}) ${it.label} ${it.sub}`, dt: type === "dt" ? qty : 0, kt: type === "kt" ? qty : 0, note, user: signer };
   try {
     if (stock === "spiral") {
@@ -119,24 +140,32 @@ async function doOp(id) {
       ["timestamp", "id", "description", "dt", "kt"].forEach(k => fd.append(k, mv[k]));
       fd.append("note", `[${signer}] ${note}`.trim()); fd.append("email", "");
       await fetch(SP_WRITE, { method: "POST", body: fd, mode: "no-cors" });
-    } else if (STOCK_API) {
-      const fd = new FormData();
-      fd.append("sheet", stock + "_move");
-      Object.keys(mv).forEach(k => fd.append(k, mv[k]));
-      await fetch(STOCK_API, { method: "POST", body: fd, mode: "no-cors" });
     } else {
-      const loc = JSON.parse(localStorage.getItem(LS_LOCAL) || "[]"); loc.push(mv);
-      localStorage.setItem(LS_LOCAL, JSON.stringify(loc));
+      const res = await (await fetch(STOCK_API, { method: "POST", body: JSON.stringify({ ...mv, action: "move", sheet: stock + "_move", token: auth.token }) })).json();
+      if (!res.ok) {
+        if (res.error === "unauthorized") { logout(); return; }
+        return alert("Сервер відхилив: " + res.error + (res.balance !== undefined ? ` (залишок ${res.balance})` : ""));
+      }
     }
   } catch (e) { return alert("Помилка відправки: " + e.message); }
   (moves[id] = moves[id] || []).push(mv);
   it.saldo = r3(it.saldo + mv.dt - mv.kt);
   render();
-  if (stock === "spiral" || STOCK_API) setTimeout(load, 4000); // звірка з таблицею; сервер відхилить, якщо залишку не вистачило
+  setTimeout(load, stock === "spiral" ? 4000 : 500); // звірка з таблицею
 }
 
 $(function () {
-  $("#signer").val(localStorage.getItem("stock_signer") || "");
+  $("#loginForm").on("submit", async function (e) {
+    e.preventDefault();
+    if (!STOCK_API) return $("#loginErr").text("Сервер складу ще не розгорнуто (STOCK_API)");
+    $("#loginErr").text("Перевірка…");
+    try {
+      const r = await login($("#pw").val());
+      if (!r.ok) return $("#loginErr").text(r.error === "locked" ? "Забагато спроб, зачекайте 15 хв" : "Невірний пароль");
+      auth = r; sessionStorage.setItem("stock_auth", JSON.stringify(r)); applyAuth();
+    } catch (err) { $("#loginErr").text("Помилка зв'язку: " + err.message); }
+  });
+  $("#logoutBtn").on("click", logout);
   $("#stockSwitch input").on("change", function () {
     $("#stockSwitch label").removeClass("active"); $(this).closest("label").addClass("active");
     stock = this.value; load();
@@ -151,5 +180,5 @@ $(function () {
   $("#q").on("keydown", e => { if (e.key === "Enter") render(); });
   $("#onlyStock, #showHist").on("change", render);
   $("#tbl").on("click", ".doOp", function () { doOp(String($(this).data("id"))); });
-  load();
+  if (auth) applyAuth(); else showLogin();
 });

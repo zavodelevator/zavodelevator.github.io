@@ -80,20 +80,74 @@ function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 
-// GET ?sheet=strip|segment|strip_move|segment_move
+// ---------- Авторизація ----------
+// Користувачі і доступ. Паролі тут НЕ зберігаються: хеші лежать у Script Properties (див. setPasswords()).
+var USERS = {
+  nadiya: { name: 'Козакевич Надія Павлівна (завсклад)', scopes: ['spiral', 'segment', 'strip'] },
+  viktor: { name: 'Бурилко Віктор', scopes: ['strip'] },
+  andriy: { name: 'Павленко Андрій', scopes: ['segment'] }
+};
+var TOKEN_TTL = 6 * 3600; // сек
+
+function hash_(pw) {
+  var salt = PropertiesService.getScriptProperties().getProperty('salt') || '';
+  var raw = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + ':' + pw);
+  return raw.map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
+}
+
+/** Запустити ОДИН РАЗ вручну в редакторі: впишіть паролі (дд+мм+порядковий №) і запустіть. Потім видаліть їх з коду. */
+function setPasswords() {
+  var PW = { nadiya: 'ВПИШІТЬ', viktor: 'ВПИШІТЬ', andriy: 'ВПИШІТЬ' };
+  var props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('salt')) props.setProperty('salt', Utilities.getUuid());
+  var seen = {};
+  Object.keys(USERS).forEach(function (u) {
+    if (!PW[u] || PW[u] === 'ВПИШІТЬ') throw new Error('Не задано пароль: ' + u);
+    var h = hash_(PW[u]);
+    if (seen[h]) throw new Error('Паролі мають бути різні');
+    seen[h] = 1; props.setProperty('pw_' + u, h);
+  });
+}
+
+function login_(password) {
+  var cache = CacheService.getScriptCache();
+  if (Number(cache.get('fails') || 0) >= 5) return { ok: false, error: 'locked' };
+  var h = hash_(String(password || '')), props = PropertiesService.getScriptProperties(), found = null;
+  Object.keys(USERS).forEach(function (u) { if (props.getProperty('pw_' + u) === h) found = u; });
+  if (!found) { cache.put('fails', String(Number(cache.get('fails') || 0) + 1), 900); return { ok: false, error: 'bad password' }; }
+  cache.remove('fails');
+  var token = Utilities.getUuid() + Utilities.getUuid();
+  cache.put('tok_' + token, found, TOKEN_TTL);
+  return { ok: true, token: token, user: found, name: USERS[found].name, scopes: USERS[found].scopes };
+}
+
+function auth_(token, scope) {
+  if (!token) return null;
+  var u = CacheService.getScriptCache().get('tok_' + token);
+  return u && USERS[u].scopes.indexOf(scope) >= 0 ? u : null;
+}
+
+var SHEET_SCOPE = { strip: 'strip', strip_move: 'strip', segment: 'segment', segment_move: 'segment' };
+
+// GET ?sheet=strip|segment|strip_move|segment_move&token=...
 function doGet(e) {
-  var name = (e && e.parameter && e.parameter.sheet) || '';
-  if (['strip', 'segment', 'strip_move', 'segment_move'].indexOf(name) < 0) return json_({ error: 'bad sheet' });
+  var p = (e && e.parameter) || {}, name = p.sheet || '';
+  if (!SHEET_SCOPE[name]) return json_({ error: 'bad sheet' });
+  if (!auth_(p.token, SHEET_SCOPE[name])) return json_({ error: 'unauthorized' });
   var rows = readRows_(name);
   if (name === 'segment') rows.forEach(function (r) { r.id = String(r.row); });
   return json_(rows);
 }
 
-// POST sheet=strip_move|segment_move, id, dt, kt, description, note, user [, timestamp]
+// POST (text/plain, JSON): {action:'login',password} | {action:'move',token,sheet,id,dt,kt,description,note,timestamp}
 function doPost(e) {
-  var p = (e && e.parameter) || {};
+  var p;
+  try { p = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: 'bad json' }); }
+  if (p.action === 'login') return json_(login_(p.password));
   var base = MOVE_SHEETS[p.sheet];
   if (!base) return json_({ ok: false, error: 'bad sheet' });
+  var user = auth_(p.token, base);
+  if (!user) return json_({ ok: false, error: 'unauthorized' });
   var dt = Number(String(p.dt || 0).replace(',', '.')) || 0;
   var kt = Number(String(p.kt || 0).replace(',', '.')) || 0;
   if (dt < 0 || kt < 0 || (dt === 0 && kt === 0) || (dt > 0 && kt > 0)) return json_({ ok: false, error: 'bad qty' });
@@ -108,8 +162,9 @@ function doPost(e) {
       if (kt > cur + 1e-9) return json_({ ok: false, error: 'exceeds balance', balance: cur });
     }
     var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(p.sheet);
-    sh.appendRow([p.timestamp || new Date().toISOString(), id, p.description || '', dt, kt, p.note || '', p.user || '']);
-    return json_({ ok: true });
+    // користувач береться з токена, а не з даних клієнта
+    sh.appendRow([p.timestamp || new Date().toISOString(), id, p.description || '', dt, kt, p.note || '', USERS[user].name]);
+    return json_({ ok: true, user: USERS[user].name });
   } finally {
     lock.releaseLock();
   }
