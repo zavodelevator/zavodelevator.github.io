@@ -8,8 +8,9 @@ const SP_MOVE_READ = "https://script.google.com/macros/s/AKfycbyWDKmixxIOMG-ci3e
 const SP_WRITE = "https://script.google.com/macros/s/AKfycbxitVPkElsXFU19qbN09FCT2kHYDoTYpfG05z84ltlzUf7XpILyiaUAktt9Eyb7v1KzLg/exec";
 // Вхід: користувач + пароль (SHA-256 з сіллю; це захист інтерфейсу — серверної перевірки в старих скриптах немає).
 // Пізніше логіни/права переїдуть у CRM.
-const SALT = "sklad-hzett-v1";
-const PW_HASH = {"nadiya": "18f238b6880acd0e36635f3bd9e5ab4e30d86c3d43067ee767cce382cd8a0135", "viktor": "f2ce05e69a2634601d5277b237a6eb9195068dc55d8581e7c060ddd1a151909e", "andriy": "43a647e4e1067b87139715b5d9378885f295dafc7f35bb559b7f921a061e1624"};
+const SALT = "sklad-hzett-v2";
+// хеш пароля -> користувач. Пароль = ДДММРР дати народження; генерується tools/stock_users.py
+const PW_HASH = {"6133ee253556a7a0ac10ace7c1beaef7e1d71fbf2c0d6b74019fb2e1ec614ca5": "nadiya", "c521844cee376294a0d0a374c4f4547e9c65eb4a24f5bdca36e7a899de91e0f3": "viktor", "2cea995fd6d58e1b8d30186bd5c7bf8f847369698a980b30313fab0ecb84420f": "andriy"};
 const USERS = {
   nadiya: { name: "Козакевич Надія Павлівна", scopes: ["spiral", "segment", "strip"] },
   viktor: { name: "Бурилко Віктор", scopes: ["strip"] },
@@ -41,7 +42,7 @@ function adjust(base, id) {
 
 function logout() { auth = null; sessionStorage.removeItem("stock_auth"); showLogin(); }
 function showLogin(msg) {
-  $("#loginErr").text(msg || ""); $("#loginBox").show(); $("#pwWrap").show(); $("#userPick").show(); $("#pw").val(""); $("#app").hide();
+  $("#loginErr").text(msg || ""); $("#loginBox").show(); $("#pw").val("").focus(); $("#app").hide();
 }
 function applyAuth() {
   $("#loginBox").hide(); $("#app").show();
@@ -100,19 +101,56 @@ function matches(it, q) {
 }
 
 let openId = null;
+// ---- Журнал руху (create/update/delete) ----
+// У реєстрі (аркуш move) кожна дія з нового додатка пишеться ДВОМА рядками:
+//  1) подія: id "EV:<позиція>", description "<№ руху>|C|U|D", dt/kt = стан руху після дії, note "[підпис] текст" — повний журнал, нічого не видаляється;
+//  2) ефект: id "<позиція>", note "#<№ руху> C|U|D …", dt/kt = різниця до залишку — тому залишок = початковий + Σ(рядків позиції), як і в старих сторінках.
+// Додаток показує лише останній стан кожного руху; видалені (D) не показує.
+const newMid = () => "M" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+const isEffect = m => /^#M/.test(String(m.note || ""));
+const userOf = n => (String(n || "").match(/^\[([^\]]+)\]\s*(.*)$/) || [null, "", String(n || "")]);
+
+function visibleMoves(id) {
+  const legacy = (moves[id] || []).filter(m => !isEffect(m)).map(m => ({ legacy: true, ts: m.timestamp, dt: num(m.dt), kt: num(m.kt), note: m.note || "", user: userOf(m.note)[1], text: userOf(m.note)[2] }));
+  const st = {}, order = [];
+  (moves["EV:" + id] || []).map((m, i) => ({ m, i })).sort((x, y) => new Date(x.m.timestamp) - new Date(y.m.timestamp) || x.i - y.i).forEach(({ m }) => {
+    const [mid, op] = String(m.description).split("|"), [, user, text] = [0, userOf(m.note)[1], userOf(m.note)[2]];
+    if (!st[mid]) { st[mid] = { mid, ts: m.timestamp, edits: 0 }; order.push(mid); }
+    Object.assign(st[mid], { op, dt: num(m.dt), kt: num(m.kt), user, text, last: m.timestamp });
+    if (op === "U") st[mid].edits++;
+  });
+  return legacy.concat(order.map(k => st[k]).filter(x => x.op !== "D")).sort((a, b) => new Date(a.ts) - new Date(b.ts));
+}
+
 function histHtml(it) {
-  const list = (moves[it.id] || []).slice().sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
   let run = it.base;
-  const rows = list.map(m => { run = r3(run + num(m.dt) - num(m.kt));
-    return `<tr><td>${fmtDate(m.timestamp)}</td><td class="num text-success">${num(m.dt) ? "+" + num(m.dt) : ""}</td><td class="num text-danger">${num(m.kt) ? "−" + num(m.kt) : ""}</td><td class="num">${run}</td><td>${esc(m.note || "")}</td></tr>`; }).join("");
-  return `<table class="table table-sm mb-2"><thead><tr><th>Дата</th><th class="num">Прихід</th><th class="num">Списання</th><th class="num">Залишок</th><th>Примітка / підпис</th></tr></thead>
-    <tbody><tr class="text-muted"><td>Початковий залишок (таблиця)</td><td></td><td></td><td class="num">${it.base}</td><td></td></tr>${rows || '<tr><td colspan="5" class="text-muted">Руху ще не було</td></tr>'}</tbody></table>
+  const rows = visibleMoves(it.id).map(m => { run = r3(run + m.dt - m.kt);
+    const tools = m.mid ? `<button class="btn btn-sm btn-link p-0 mr-2 mvEdit" data-id="${esc(it.id)}" data-mid="${m.mid}">✎</button><button class="btn btn-sm btn-link text-danger p-0 mvDel" data-id="${esc(it.id)}" data-mid="${m.mid}">✕</button>` : "";
+    return `<tr><td>${fmtDate(m.ts)}${m.edits ? ` <span class="badge badge-warning">змін. ${fmtDate(m.last)}</span>` : ""}</td><td class="num text-success">${m.dt ? "+" + m.dt : ""}</td><td class="num text-danger">${m.kt ? "−" + m.kt : ""}</td><td class="num">${run}</td><td>${esc(m.user ? m.user + ": " : "")}${esc(m.text)}</td><td class="text-nowrap">${tools}</td></tr>`; }).join("");
+  return `<table class="table table-sm mb-2"><thead><tr><th>Дата</th><th class="num">Прихід</th><th class="num">Списання</th><th class="num">Залишок</th><th>Підпис / примітка</th><th></th></tr></thead>
+    <tbody><tr class="text-muted"><td>Початковий залишок (таблиця)</td><td></td><td></td><td class="num">${it.base}</td><td></td><td></td></tr>${rows || '<tr><td colspan="6" class="text-muted">Руху ще не було</td></tr>'}</tbody></table>
     <div class="form-inline">
       <select class="form-control form-control-sm mr-2 hOpType"><option value="kt">Списання</option><option value="dt">Прихід</option></select>
       <input type="number" min="0" step="${it.step}" class="form-control form-control-sm mr-2 hQty" placeholder="К-сть, ${esc(it.unit)}" style="width:110px">
       <input type="text" class="form-control form-control-sm mr-2 hNote" placeholder="Примітка" style="width:200px">
       <button class="btn btn-sm btn-danger hGo" data-id="${esc(it.id)}">Записати в реєстр руху</button>
     </div>`;
+}
+
+async function postRow(r) {
+  const fd = new FormData();
+  ["timestamp", "id", "description", "dt", "kt"].forEach(k => fd.append(k, r[k]));
+  fd.append("note", r.note); fd.append("email", "");
+  await fetch(SP_WRITE, { method: "POST", body: fd, mode: "no-cors" });
+  (moves[r.id] = moves[r.id] || []).push(r);
+}
+
+// op: C|U|D ; dt/kt — стан руху після дії; delta — зміна впливу на залишок (дебет-кредит) відносно попереднього стану
+async function writeEvent(it, mid, op, dt, kt, text, delta) {
+  const ts = new Date().toISOString(), tag = `[${auth.name}] ${text}`.trim();
+  await postRow({ timestamp: ts, id: "EV:" + it.id, description: `${mid}|${op}`, dt, kt, note: tag });
+  if (Math.abs(delta) > 1e-9) await postRow({ timestamp: ts, id: it.id, description: `${it.code}) ${it.label} ${it.sub}`, dt: delta > 0 ? r3(delta) : 0, kt: delta < 0 ? r3(-delta) : 0, note: `#${mid} ${op} ${tag}` });
+  it.saldo = r3(it.saldo + delta);
 }
 
 function render() {
@@ -130,7 +168,7 @@ function render() {
       <td class="num">${it.base}</td><td class="num ${net < 0 ? "text-danger" : net > 0 ? "text-success" : "text-muted"}">${net ? netTxt : "—"}</td>
       <td class="num"><b>${it.saldo}</b>${total}</td><td>${esc(it.unit)}</td><td>${esc(it.place)}</td><td>${esc(it.code)}</td>${act}
       <td><button class="btn btn-sm btn-outline-secondary togHist" data-id="${esc(it.id)}">${isOpen ? "▲" : "▼"} Історія</button></td></tr>`);
-    if (isOpen || (hist && moves[it.id])) tb.append(`<tr><td colspan="12" class="hist">${histHtml(it)}</td></tr>`);
+    if (isOpen || (hist && (moves[it.id] || moves["EV:" + it.id]))) tb.append(`<tr><td colspan="12" class="hist">${histHtml(it)}</td></tr>`);
   });
   const by = {}; list.forEach(it => by[it.unit] = r3((by[it.unit] || 0) + it.saldo));
   $("#summary").text(items.length ? `Позицій: ${list.length}. Разом: ` + Object.keys(by).map(u => `${by[u]} ${u}`).join(", ") : "Немає даних");
@@ -144,29 +182,43 @@ async function doOp(id, opts) {
   if (!(qty > 0)) return alert("Вкажіть кількість більше 0");
   if (type === "kt" && qty > it.saldo + 1e-9) return alert(`Недостатньо: залишок ${it.saldo} ${it.unit}`);
   if (!confirm(`${type === "kt" ? "СПИСАТИ" : "ПРИЙНЯТИ"} ${qty} ${it.unit}\n${it.label}\nПідпис: ${signer}`)) return;
-  const mv = { timestamp: new Date().toISOString(), id, description: `${it.code}) ${it.label} ${it.sub}`, dt: type === "dt" ? qty : 0, kt: type === "kt" ? qty : 0, note, user: signer };
-  try {
-    const fd = new FormData();
-    ["timestamp", "id", "description", "dt", "kt"].forEach(k => fd.append(k, mv[k]));
-    fd.append("note", `[${signer}] ${note}`.trim()); fd.append("email", "");
-    await fetch(SP_WRITE, { method: "POST", body: fd, mode: "no-cors" });
-  } catch (e) { return alert("Помилка відправки: " + e.message); }
-  (moves[id] = moves[id] || []).push(mv);
-  it.saldo = r3(it.saldo + mv.dt - mv.kt);
+  try { await writeEvent(it, newMid(), "C", type === "dt" ? qty : 0, type === "kt" ? qty : 0, note, type === "dt" ? qty : -qty); }
+  catch (e) { return alert("Помилка відправки: " + e.message); }
   render();
   setTimeout(load, 4000); // звірка з таблицею
+}
+
+async function editMove(id, mid) {
+  const it = items.find(x => x.id === id), m = visibleMoves(id).find(x => x.mid === mid);
+  if (!m) return;
+  const isKt = m.kt > 0, cur = isKt ? m.kt : m.dt;
+  const q = prompt(`${isKt ? "Списання" : "Прихід"}: нова кількість (${it.unit})`, cur); if (q === null) return;
+  const qty = r3(num(q)); if (!(qty > 0)) return alert("Кількість має бути більше 0");
+  const text = prompt("Примітка", m.text); if (text === null) return;
+  const delta = (isKt ? -qty : qty) - (m.dt - m.kt);
+  if (it.saldo + delta < -1e-9) return alert(`Недостатньо: залишок ${it.saldo} ${it.unit}`);
+  try { await writeEvent(it, mid, "U", isKt ? 0 : qty, isKt ? qty : 0, text.trim(), delta); } catch (e) { return alert("Помилка відправки: " + e.message); }
+  render(); setTimeout(load, 4000);
+}
+
+async function delMove(id, mid) {
+  const it = items.find(x => x.id === id), m = visibleMoves(id).find(x => x.mid === mid);
+  if (!m || !confirm(`Видалити рух (${m.kt ? "списання " + m.kt : "прихід " + m.dt} ${it.unit})?\nУ реєстрі він залишиться як видалений.`)) return;
+  const delta = -(m.dt - m.kt);
+  if (it.saldo + delta < -1e-9) return alert(`Не можна: залишок піде в мінус (${it.saldo} ${it.unit})`);
+  try { await writeEvent(it, mid, "D", m.dt, m.kt, m.text, delta); } catch (e) { return alert("Помилка відправки: " + e.message); }
+  render(); setTimeout(load, 4000);
 }
 
 $(function () {
   $("#loginForm").on("submit", async function (e) {
     e.preventDefault();
-    const key = $("#userPick").val(), u = USERS[key];
-    if (!u) return $("#loginErr").text("Невідомий користувач");
-    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${SALT}:${key}:${$("#pw").val().trim()}`));
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${SALT}:${$("#pw").val().trim()}`));
     const hex = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
-    if (hex !== PW_HASH[key]) { $("#pw").val(""); return $("#loginErr").text("Невірний пароль"); }
+    const key = PW_HASH[hex], u = USERS[key];
+    if (!u) { $("#pw").val(""); return $("#loginErr").text("Невірний пароль"); }
     $("#loginErr").text("");
-    auth = { user: $("#userPick").val(), name: u.name, scopes: u.scopes };
+    auth = { user: key, name: u.name, scopes: u.scopes };
     sessionStorage.setItem("stock_auth", JSON.stringify(auth)); applyAuth();
   });
   $("#logoutBtn").on("click", logout);
@@ -188,6 +240,8 @@ $(function () {
     const w = $(this).closest(".form-inline");
     doOp(String($(this).data("id")), { type: w.find(".hOpType").val(), qty: w.find(".hQty").val(), note: w.find(".hNote").val().trim() });
   });
+  $("#tbl").on("click", ".mvEdit", function () { editMove(String($(this).data("id")), String($(this).data("mid"))); });
+  $("#tbl").on("click", ".mvDel", function () { delMove(String($(this).data("id")), String($(this).data("mid"))); });
   $("#tbl").on("click", ".doOp", function () { doOp(String($(this).data("id"))); });
   if (auth) applyAuth(); else showLogin();
 });
