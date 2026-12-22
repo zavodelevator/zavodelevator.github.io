@@ -17,7 +17,7 @@ const USERS = {
   andriy: { name: "Павленко Андрій", scopes: ["segment"] }
 };
 let auth = JSON.parse(sessionStorage.getItem("stock_auth") || "null"); // {token,user,name,scopes}
-let stock = "spiral", writeoff = false, items = [], moves = {}, apiNote = "";
+let stock = "spiral", items = [], moves = {}, apiNote = "";
 
 const r3 = n => Math.round(n * 1000) / 1000;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -42,11 +42,11 @@ function adjust(base, id) {
 
 function logout() { auth = null; sessionStorage.removeItem("stock_auth"); showLogin(); }
 function showLogin(msg) {
-  $("#loginErr").text(msg || ""); $("#loginBox").show(); $("#pw").val("").focus(); $("#app").hide();
+  $("#loginErr").text(msg || ""); $("#loginBox").show(); $("#pw").val("").focus(); $("#app").hide(); $("#whoBox").hide(); closeModal();
 }
 function applyAuth() {
   $("#loginBox").hide(); $("#app").show();
-  $("#who").text(auth.name);
+  $("#who").text(auth.name); $("#whoBox").show();
   $("#stockSwitch label").each(function () {
     const v = $(this).find("input").val(), ok = auth.scopes.includes(v);
     $(this).toggle(ok);
@@ -100,7 +100,6 @@ function matches(it, q) {
   return q.toLowerCase().split(/\s+/).filter(Boolean).every(t => hay.includes(t) || hay.replace(/[×х]/g, "x").includes(t));
 }
 
-let openId = null;
 // ---- Журнал руху (create/update/delete) ----
 // У реєстрі (аркуш move) кожна дія з нового додатка пишеться ДВОМА рядками:
 //  1) подія: id "EV:<позиція>", description "<№ руху>|C|U|D", dt/kt = стан руху після дії, note "[підпис] текст" — повний журнал, нічого не видаляється;
@@ -122,31 +121,44 @@ function visibleMoves(id) {
   return legacy.concat(order.map(k => st[k]).filter(x => x.op !== "D")).sort((a, b) => new Date(a.ts) - new Date(b.ts));
 }
 
-function histHtml(it) {
+let modalId = null;
+function histList(it) {
   const list = visibleMoves(it.id).sort((x, y) => new Date(y.ts) - new Date(x.ts));
-  const items = list.map(m => {
+  if (!list.length) return '<div class="text-muted small p-2">Руху ще не було</div>';
+  return list.map(m => {
     const kt = m.kt > 0, amt = kt ? m.kt : m.dt;
-    const tools = m.mid ? `<span class="ml-2"><a href="#" class="mvEdit" data-id="${esc(it.id)}" data-mid="${m.mid}" title="Змінити">✎</a> <a href="#" class="mvDel text-danger" data-id="${esc(it.id)}" data-mid="${m.mid}" title="Видалити">✕</a></span>` : "";
-    return `<div class="movement-item border-bottom pb-1 mb-1">
-      <div class="d-flex justify-content-between align-items-center"><span class="text-muted">${new Date(m.ts).toLocaleDateString("uk-UA")}${m.edits ? ' <span class="badge badge-warning">змінено</span>' : ""}</span>
-        <span class="${kt ? "text-danger" : "text-success"} font-weight-bold">${kt ? "Кредит" : "Дебет"}: ${amt}${tools}</span></div>
-      ${(m.user || m.text) ? `<div class="text-muted small">${esc(m.user ? m.user + (m.text ? ": " : "") : "")}${esc(m.text)}</div>` : ""}</div>`; }).join("");
-  const uid = esc(it.id);
-  return `<div class="movement-history-compact p-2">
-    <div class="small text-muted mb-1">Було за таблицею: <b>${it.base}</b> ${esc(it.unit)} · Історія руху (${list.length})</div>
-    <div class="movement-list small mb-2" style="max-height:200px;overflow-y:auto;background:#fff;border:1px solid #dee2e6;border-radius:.25rem;padding:.5rem">${items || '<span class="text-muted">Руху ще не було</span>'}</div>
-    <div class="card"><div class="card-body p-2">
-      <div class="btn-group btn-group-toggle mb-2" data-toggle="buttons">
-        <label class="btn btn-sm btn-outline-danger active"><input type="radio" name="op_${uid}" value="kt" checked> Кредит</label>
-        <label class="btn btn-sm btn-outline-success"><input type="radio" name="op_${uid}" value="dt"> Дебет</label>
-      </div>
-      <div class="form-row">
-        <div class="col-6 col-md-2 mb-1"><input type="number" min="0" step="${it.step}" class="form-control form-control-sm hQty" placeholder="Кількість, ${esc(it.unit)}"><small class="text-muted hOpHint">Кредит — мінус із залишку</small></div>
-        <div class="col-6 col-md-4 mb-1"><input type="text" class="form-control form-control-sm hNote" placeholder="Нотатки"></div>
-        <div class="col-6 col-md-3 mb-1"><input type="date" class="form-control form-control-sm hDate"></div>
-        <div class="col-6 col-md-3 mb-1"><button class="btn btn-sm btn-success btn-block hGo" data-id="${uid}">Записати</button></div>
-      </div></div></div></div>`;
+    const tools = m.mid ? `<span class="mv-tools"><button type="button" class="mvEdit" data-id="${esc(it.id)}" data-mid="${m.mid}" title="Змінити">✎</button><button type="button" class="mvDel" data-id="${esc(it.id)}" data-mid="${m.mid}" title="Видалити">✕</button></span>` : "";
+    const who = (m.user ? m.user + (m.text ? ": " : "") : "") + (m.text || "");
+    return `<div class="mv-row"><div class="mv-main"><div class="mv-date">${new Date(m.ts).toLocaleDateString("uk-UA")}${m.edits ? ' <span class="badge badge-warning">змінено</span>' : ""}</div>${who ? `<div class="mv-note">${esc(who)}</div>` : ""}</div>
+      <div class="mv-amt ${kt ? "kt" : "dt"}">${kt ? "−" : "+"}${amt} ${esc(it.unit)}</div>${tools}</div>`; }).join("");
 }
+
+function renderModal() {
+  const it = items.find(x => x.id === modalId);
+  if (!it) return closeModal();
+  const net = r3(it.saldo - it.base), uid = esc(it.id);
+  $("#mvBody").html(`
+    <div class="mv-title">${esc(it.label)} <span class="text-muted">${esc(it.sub)}</span></div>
+    <div class="mv-stats">
+      <div><span>Було (таблиця)</span><b>${it.base}</b></div>
+      <div><span>Рух</span><b class="${net < 0 ? "text-danger" : net > 0 ? "text-success" : ""}">${net > 0 ? "+" + net : net || "—"}</b></div>
+      <div><span>Залишок, ${esc(it.unit)}</span><b>${it.saldo}</b></div>
+    </div>
+    <div class="seg" role="group">
+      <label class="seg-kt"><input type="radio" name="mvop" value="kt" checked><span>Кредит</span></label>
+      <label class="seg-dt"><input type="radio" name="mvop" value="dt"><span>Дебет</span></label>
+    </div>
+    <div class="small text-muted mb-2" id="mvHint">Кредит — мінус із залишку</div>
+    <div class="form-group mb-2"><input type="number" inputmode="decimal" min="0" step="${it.step}" class="form-control" id="mvQty" placeholder="Кількість, ${esc(it.unit)}"></div>
+    <div class="form-group mb-2"><input type="text" class="form-control" id="mvNote" placeholder="Нотатки"></div>
+    <div class="form-group mb-3"><input type="date" class="form-control" id="mvDate"></div>
+    <button type="button" class="btn btn-success btn-block btn-lg" id="mvGo" data-id="${uid}">Записати</button>
+    <div class="mv-hist-h">Історія руху</div>
+    <div class="mv-hist">${histList(it)}</div>`);
+}
+function openModal(id) { modalId = id; renderModal(); $("#mvModal").addClass("open"); $("body").addClass("modal-open"); }
+function closeModal() { modalId = null; $("#mvModal").removeClass("open"); $("body").removeClass("modal-open"); }
+function refresh() { render(); if (modalId) renderModal(); }
 
 async function postRow(r) {
   const fd = new FormData();
@@ -165,38 +177,38 @@ async function writeEvent(it, mid, op, dt, kt, text, delta, when) {
 }
 
 function render() {
-  const q = $("#q").val().trim(), only = $("#onlyStock").is(":checked"), hist = $("#showHist").is(":checked");
+  const q = $("#q").val().trim(), only = $("#onlyStock").is(":checked");
   const list = items.filter(it => (!only || it.saldo > 0) && (!q || matches(it, q)));
-  $("#tbl thead").html(`<tr><th>Позиція</th><th>Розмір</th><th class="num">Було (таблиця)</th><th class="num">Рух</th><th class="num">Залишок</th><th>Од.</th><th>Місце</th><th>№</th>${writeoff ? "<th>Кількість</th><th></th>" : ""}<th></th></tr>`);
+  $("#tbl thead").html(`<tr><th>Позиція</th><th>Розмір</th><th class="num">Було</th><th class="num">Рух</th><th class="num">Залишок</th><th>Місце</th><th>№</th><th></th></tr>`);
   const tb = $("#tbl tbody").empty();
   list.forEach(it => {
-    const total = it.len ? ` <span class="text-muted">(${r3(it.saldo * it.len)} м)</span>` : "";
+    const total = it.len ? ` <small class="text-muted">(${r3(it.saldo * it.len)} м)</small>` : "";
     const net = r3(it.saldo - it.base), netTxt = net > 0 ? "+" + net : String(net);
-    const act = writeoff ? `<td><input type="number" class="form-control form-control-sm qty-in" min="0" step="${it.step}" data-id="${esc(it.id)}"></td>
-      <td><button class="btn btn-sm btn-danger doOp" data-id="${esc(it.id)}">OK</button></td>` : "";
-    const isOpen = openId === it.id;
-    tb.append(`<tr class="${it.saldo <= 0 ? "zero" : ""}"><td>${esc(it.label)}</td><td>${esc(it.sub)}</td>
-      <td class="num">${it.base}</td><td class="num ${net < 0 ? "text-danger" : net > 0 ? "text-success" : "text-muted"}">${net ? netTxt : "—"}</td>
-      <td class="num"><b>${it.saldo}</b>${total}</td><td>${esc(it.unit)}</td><td>${esc(it.place)}</td><td>${esc(it.code)}</td>${act}
-      <td><button class="btn btn-sm btn-outline-secondary togHist" data-id="${esc(it.id)}">${isOpen ? "▲" : "▼"} Історія</button></td></tr>`);
-    if (isOpen || (hist && (moves[it.id] || moves["EV:" + it.id]))) tb.append(`<tr><td colspan="12" class="hist">${histHtml(it)}</td></tr>`);
+    const net0 = net ? `, рух ${netTxt}` : "";
+    tb.append(`<tr class="${it.saldo <= 0 ? "zero" : ""}">
+      <td class="c-name">${esc(it.label)}</td><td class="c-sz">${esc(it.sub)}</td>
+      <td class="c-bs num">${it.base} ${esc(it.unit)}</td>
+      <td class="c-mvn num ${net < 0 ? "text-danger" : net > 0 ? "text-success" : "text-muted"}">${net ? netTxt : "—"}</td>
+      <td class="num c-saldo"><b>${it.saldo}</b> ${esc(it.unit)}${total}</td>
+      <td class="c-pl">${esc(it.place) || "—"}</td><td class="c-no">${esc(it.code)}</td>
+      <td class="c-meta">${esc(it.sub)} · ${esc(it.place) || "—"} · ${esc(it.code)}</td>
+      <td class="c-base">було ${it.base} ${esc(it.unit)}${net0}</td>
+      <td class="c-act"><button type="button" class="btn btn-sm btn-primary btn-mv openMv" data-id="${esc(it.id)}">Рух</button></td></tr>`);
   });
   const by = {}; list.forEach(it => by[it.unit] = r3((by[it.unit] || 0) + it.saldo));
   $("#summary").text(items.length ? `Позицій: ${list.length}. Разом: ` + Object.keys(by).map(u => `${by[u]} ${u}`).join(", ") : "Немає даних");
   $("#apiState").text(apiNote);
 }
 
-async function doOp(id, opts) {
-  const it = items.find(x => x.id === id);
-  const qty = r3(num(opts ? opts.qty : $(`.qty-in[data-id="${CSS.escape(id)}"]`).val()));
-  const when = opts && opts.date ? new Date(opts.date).toISOString() : null;
-  const type = opts ? opts.type : $("#opType").val(), signer = auth.name, note = opts ? opts.note : $("#opNote").val().trim();
+async function doOp() {
+  const it = items.find(x => x.id === modalId); if (!it) return;
+  const qty = r3(num($("#mvQty").val())), type = $("input[name=mvop]:checked").val(), note = $("#mvNote").val().trim(), d = $("#mvDate").val();
   if (!(qty > 0)) return alert("Вкажіть кількість більше 0");
   if (type === "kt" && qty > it.saldo + 1e-9) return alert(`Недостатньо: залишок ${it.saldo} ${it.unit}`);
-  if (!confirm(`${type === "kt" ? "СПИСАТИ" : "ПРИЙНЯТИ"} ${qty} ${it.unit}\n${it.label}\nПідпис: ${signer}`)) return;
-  try { await writeEvent(it, newMid(), "C", type === "dt" ? qty : 0, type === "kt" ? qty : 0, note, type === "dt" ? qty : -qty, when); }
-  catch (e) { return alert("Помилка відправки: " + e.message); }
-  render();
+  $("#mvGo").prop("disabled", true);
+  try { await writeEvent(it, newMid(), "C", type === "dt" ? qty : 0, type === "kt" ? qty : 0, note, type === "dt" ? qty : -qty, d ? new Date(d).toISOString() : null); }
+  catch (e) { $("#mvGo").prop("disabled", false); return alert("Помилка відправки: " + e.message); }
+  refresh();
   setTimeout(load, 4000); // звірка з таблицею
 }
 
@@ -210,7 +222,7 @@ async function editMove(id, mid) {
   const delta = (isKt ? -qty : qty) - (m.dt - m.kt);
   if (it.saldo + delta < -1e-9) return alert(`Недостатньо: залишок ${it.saldo} ${it.unit}`);
   try { await writeEvent(it, mid, "U", isKt ? 0 : qty, isKt ? qty : 0, text.trim(), delta); } catch (e) { return alert("Помилка відправки: " + e.message); }
-  render(); setTimeout(load, 4000);
+  refresh(); setTimeout(load, 4000);
 }
 
 async function delMove(id, mid) {
@@ -219,7 +231,7 @@ async function delMove(id, mid) {
   const delta = -(m.dt - m.kt);
   if (it.saldo + delta < -1e-9) return alert(`Не можна: залишок піде в мінус (${it.saldo} ${it.unit})`);
   try { await writeEvent(it, mid, "D", m.dt, m.kt, m.text, delta); } catch (e) { return alert("Помилка відправки: " + e.message); }
-  render(); setTimeout(load, 4000);
+  refresh(); setTimeout(load, 4000);
 }
 
 $(function () {
@@ -238,23 +250,16 @@ $(function () {
     $("#stockSwitch label").removeClass("active"); $(this).closest("label").addClass("active");
     stock = this.value; load();
   });
-  $("#modeBtn").on("click", function () {
-    writeoff = !writeoff;
-    $("body").toggleClass("writeoff-mode", writeoff);
-    $(this).toggleClass("btn-success", !writeoff).toggleClass("btn-danger", writeoff).text(writeoff ? "Режим: СПИСАННЯ" : "Режим: залишки");
-    $("#woFields").toggle(writeoff); render();
-  });
   $("#goBtn").on("click", render);
   $("#q").on("keydown", e => { if (e.key === "Enter") render(); });
-  $("#onlyStock, #showHist").on("change", render);
-  $("#tbl").on("click", ".togHist", function () { const id = String($(this).data("id")); openId = openId === id ? null : id; render(); });
-  $("#tbl").on("click", ".hGo", function () {
-    const w = $(this).closest(".form-row");
-    doOp(String($(this).data("id")), { type: w.closest(".card").find("input[type=radio]:checked").val(), qty: w.find(".hQty").val(), note: w.find(".hNote").val().trim(), date: w.find(".hDate").val() });
-  });
-  $("#tbl").on("change", ".btn-group-toggle input", function () { $(this).closest(".card").find(".hOpHint").text(this.value === "kt" ? "Кредит — мінус із залишку" : "Дебет — плюс до залишку"); });
-  $("#tbl").on("click", ".mvEdit", function (e) { e.preventDefault(); editMove(String($(this).data("id")), String($(this).data("mid"))); });
-  $("#tbl").on("click", ".mvDel", function (e) { e.preventDefault(); delMove(String($(this).data("id")), String($(this).data("mid"))); });
-  $("#tbl").on("click", ".doOp", function () { doOp(String($(this).data("id"))); });
+  $("#onlyStock").on("change", render);
+  $("#tbl").on("click", ".openMv", function () { openModal(String($(this).data("id"))); });
+  $("#mvModal").on("click", function (e) { if (e.target === this || $(e.target).closest(".mv-close").length) closeModal(); });
+  $(document).on("keydown", e => { if (e.key === "Escape" && modalId) closeModal(); });
+  $("#mvModal").on("change", "input[name=mvop]", function () { $("#mvHint").text(this.value === "kt" ? "Кредит — мінус із залишку" : "Дебет — плюс до залишку"); });
+  $("#mvModal").on("click", "#mvGo", doOp);
+  $("#mvModal").on("keydown", "#mvQty,#mvNote", e => { if (e.key === "Enter") { e.preventDefault(); doOp(); } });
+  $("#mvModal").on("click", ".mvEdit", function () { editMove(String($(this).data("id")), String($(this).data("mid"))); });
+  $("#mvModal").on("click", ".mvDel", function () { delMove(String($(this).data("id")), String($(this).data("mid"))); });
   if (auth) applyAuth(); else showLogin();
 });

@@ -6,22 +6,83 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
   <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.3.1/css/bootstrap.min.css" integrity="sha384-ggOyR0iXCbMQv3Xipma34MD+dH/1fQ784/j6cY/iJTQUOhcWr7x9JvoRxT2MZw1T" crossorigin="anonymous">
   <style>
-    body.writeoff-mode #modebar { background: #fdecea; border-color: #dc3545; }
-    #modebar { border: 2px solid #28a745; border-radius: 6px; padding: 8px 12px; background: #eaf6ec; }
-    .qty-in { width: 110px; }
-    td.num, th.num { text-align: right; white-space: nowrap; }
-    tr.zero td { color: #999; }
-    .hist { font-size: 12px; color: #555; }
+    :root { --brand:#0d6efd; --ink:#1f2933; --mut:#6b7785; --line:#e3e8ee; }
+    body { background:#f4f6f9; color:var(--ink); }
+    .topbar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; padding:10px 0; }
+    .topbar .brand { font-weight:700; color:var(--ink); text-decoration:none; }
+    .who { font-size:14px; color:var(--mut); }
+    .panel { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:12px; box-shadow:0 1px 2px rgba(16,24,40,.04); }
+    .tabs { display:flex; gap:6px; }
+    .tabs label { flex:1; margin:0; text-align:center; padding:10px 8px; border:1px solid var(--line); border-radius:10px; background:#fff; font-weight:600; cursor:pointer; color:var(--mut); }
+    .tabs input { display:none; }
+    .tabs label.active { background:var(--brand); border-color:var(--brand); color:#fff; }
+    .filters { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+    .filters #q { flex:1 1 220px; min-width:0; }
+    #summary { font-weight:600; margin:4px 2px 8px; }
+    table#tbl { background:#fff; border-radius:12px; overflow:hidden; margin:0; }
+    .c-meta,.c-base{display:none}
+    #tbl thead th { background:#eef2f7; border-top:0; font-size:13px; color:var(--mut); text-transform:uppercase; letter-spacing:.03em; white-space:nowrap; }
+    #tbl td { vertical-align:middle; }
+    td.num, th.num { text-align:right; white-space:nowrap; }
+    tr.zero td { color:#9aa5b1; }
+    .btn-mv { min-width:72px; border-radius:8px; font-weight:600; }
+    /* телефон: кожен рядок — картка */
+    @media (max-width: 767px) {
+      .container { padding-left:8px; padding-right:8px; }
+      #tbl thead { display:none; }
+      #tbl, #tbl tbody { display:block; background:transparent; }
+      #tbl tr { display:grid; grid-template-columns:1fr auto; grid-template-areas:"name saldo" "meta act" "base act"; align-items:center; gap:1px 10px; background:#fff; border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin-bottom:6px; }
+      #tbl td { display:block; border:0; padding:0; text-align:left !important; white-space:normal; }
+      #tbl td.c-name { grid-area:name; font-weight:700; font-size:15px; }
+      #tbl td.c-saldo { grid-area:saldo; font-size:15px; text-align:right !important; white-space:nowrap; }
+      #tbl td.c-sz, #tbl td.c-pl, #tbl td.c-no { display:none; }
+      #tbl td.c-meta { display:block; grid-area:meta; font-size:12px; color:var(--mut); }
+      #tbl td.c-base { display:block; grid-area:base; font-size:12px; color:var(--mut); }
+      #tbl td.c-mvn, #tbl td.c-bs { display:none; }
+      #tbl td.c-act { grid-area:act; grid-row:2 / 4; grid-column:2; }
+      #tbl td.c-act .btn { padding:7px 18px; font-size:14px; }
+      .tabs label { padding:10px 4px; }
+    }
+    /* модальне вікно «Рух» */
+    #mvModal { display:none; position:fixed; inset:0; z-index:1050; background:rgba(15,23,42,.55); overflow-y:auto; -webkit-overflow-scrolling:touch; }
+    #mvModal.open { display:block; }
+    .mv-card { position:relative; background:#fff; margin:24px auto; width:min(480px,96vw); border-radius:14px; padding:18px 16px 16px; box-shadow:0 20px 50px rgba(0,0,0,.3); }
+    .mv-close { position:absolute; top:8px; right:10px; border:0; background:none; font-size:28px; line-height:1; color:var(--mut); padding:4px 8px; }
+    .mv-title { font-weight:700; font-size:17px; padding-right:28px; margin-bottom:10px; }
+    .mv-stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:14px; }
+    .mv-stats div { background:#f4f6f9; border-radius:10px; padding:8px; text-align:center; }
+    .mv-stats span { display:block; font-size:11px; color:var(--mut); }
+    .mv-stats b { font-size:20px; }
+    .seg { display:flex; gap:8px; margin-bottom:6px; }
+    .seg label { flex:1; margin:0; cursor:pointer; }
+    .seg input { display:none; }
+    .seg span { display:block; text-align:center; padding:11px 8px; border-radius:10px; border:2px solid; font-weight:700; }
+    .seg-kt span { border-color:#dc3545; color:#dc3545; } .seg-kt input:checked + span { background:#dc3545; color:#fff; }
+    .seg-dt span { border-color:#28a745; color:#28a745; } .seg-dt input:checked + span { background:#28a745; color:#fff; }
+    .mv-hist-h { font-weight:700; margin:18px 0 6px; }
+    .mv-hist { max-height:260px; overflow-y:auto; border:1px solid var(--line); border-radius:10px; }
+    .mv-row { display:flex; align-items:center; gap:8px; padding:8px 10px; border-bottom:1px solid var(--line); }
+    .mv-row:last-child { border-bottom:0; }
+    .mv-main { flex:1; min-width:0; }
+    .mv-date { font-size:13px; color:var(--mut); }
+    .mv-note { font-size:13px; overflow-wrap:anywhere; }
+    .mv-amt { font-weight:700; white-space:nowrap; }
+    .mv-amt.kt { color:#dc3545; } .mv-amt.dt { color:#28a745; }
+    .mv-tools { display:flex; gap:4px; }
+    .mv-tools button { border:1px solid var(--line); background:#fff; border-radius:8px; width:34px; height:34px; font-size:16px; line-height:1; }
+    .mv-tools .mvDel { color:#dc3545; }
+    #mvModal, #mvModal * { box-sizing:border-box; }
+    body.modal-open { overflow:hidden; }
   </style>
 </head>
 <body>
 <div class="container">
-  <nav class="navbar navbar-light bg-light mb-2">
-    <a class="navbar-brand" href="https://agrohelix.com.ua/">Agrohelix</a>
-    <a class="nav-link" href="sclad_sp2.html">Спіралі (старий вигляд)</a>
-  </nav>
+  <div class="topbar">
+    <a class="brand" href="https://agrohelix.com.ua/">Agrohelix · Склад</a>
+    <span class="who" id="whoBox" style="display:none">Користувач: <b id="who"></b> · <a href="#" id="logoutBtn">вийти</a></span>
+  </div>
 
-  <div id="loginBox" class="card p-3 my-4" style="max-width:360px;display:none">
+  <div id="loginBox" class="panel my-4" style="max-width:360px;display:none">
     <form id="loginForm">
       <label for="pw"><b>Вхід на склад</b></label>
       <div id="pwWrap"><input id="pw" type="password" class="form-control mb-2" autocomplete="current-password" placeholder="Ваш пароль" autofocus></div>
@@ -29,45 +90,28 @@
       <div id="loginErr" class="text-danger small mt-2"></div>
     </form>
   </div>
+
   <div id="app" style="display:none">
-    <div class="text-right small p-2">Користувач: <b id="who"></b> · <a href="#" id="logoutBtn">вийти</a></div>
-  <!-- Перемикач залишків: спіралі / сегменти / штрипс -->
-  <div class="btn-group btn-group-toggle mb-2" id="stockSwitch">
-    <label class="btn btn-outline-primary active"><input type="radio" name="stock" value="spiral" checked> Спіралі</label>
-    <label class="btn btn-outline-primary"><input type="radio" name="stock" value="segment"> Сегменти</label>
-    <label class="btn btn-outline-primary"><input type="radio" name="stock" value="strip"> Штрипс</label>
-  </div>
-
-  <!-- Кнопка режиму: Залишки ⇄ Списання -->
-  <div id="modebar" class="d-flex flex-wrap align-items-center mb-2">
-    <button type="button" id="modeBtn" class="btn btn-success mr-3">Режим: залишки</button>
-    <span id="woFields" style="display:none" class="form-inline">
-      <select id="opType" class="form-control form-control-sm mr-2">
-        <option value="kt">Списання</option>
-        <option value="dt">Прихід</option>
-      </select>
-            <input id="opNote" class="form-control form-control-sm mr-2" placeholder="Примітка / замовлення">
-    </span>
-    <span id="apiState" class="small text-muted ml-auto"></span>
-  </div>
-
-  <form class="form-inline mb-2" onsubmit="return false;">
-    <input type="text" class="form-control mr-2" id="q" placeholder="Фільтр: 75 27 / 4x60 / 000006020">
-    <button type="button" class="btn btn-info mr-3" id="goBtn">Фільтрувати</button>
-    <div class="custom-control custom-checkbox mr-3">
-      <input type="checkbox" class="custom-control-input" id="onlyStock" checked>
-      <label class="custom-control-label" for="onlyStock">Лише з залишком</label>
+    <div class="tabs mb-3" id="stockSwitch">
+      <label class="active"><input type="radio" name="stock" value="spiral" checked>Спіралі</label>
+      <label><input type="radio" name="stock" value="segment">Сегменти</label>
+      <label><input type="radio" name="stock" value="strip">Штрипс</label>
     </div>
-    <div class="custom-control custom-checkbox">
-      <input type="checkbox" class="custom-control-input" id="showHist">
-      <label class="custom-control-label" for="showHist">Історія руху</label>
+    <div class="panel filters">
+      <input type="text" class="form-control" id="q" placeholder="Фільтр: 75 27 / 4x60 / 000006020">
+      <button type="button" class="btn btn-info" id="goBtn">Фільтрувати</button>
+      <div class="custom-control custom-checkbox">
+        <input type="checkbox" class="custom-control-input" id="onlyStock" checked>
+        <label class="custom-control-label" for="onlyStock">Лише з залишком</label>
+      </div>
+      <span id="apiState" class="small text-muted ml-auto"></span>
     </div>
-  </form>
-
-  <div id="summary" class="mb-2 font-weight-bold"></div>
-  <div class="table-responsive"><table class="table table-sm" id="tbl"><thead></thead><tbody></tbody></table></div>
+    <div id="summary"></div>
+    <table class="table table-sm" id="tbl"><thead></thead><tbody></tbody></table>
   </div>
 </div>
+
+<div id="mvModal"><div class="mv-card"><button type="button" class="mv-close" aria-label="Закрити">&times;</button><div id="mvBody"></div></div></div>
 <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
 <script src="sclad_stock_segment_seed.js"></script>
 <script src="sclad_stock_strip_seed.js"></script>
