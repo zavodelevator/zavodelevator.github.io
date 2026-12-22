@@ -184,12 +184,15 @@ function render() {
   list.forEach(it => {
     const total = it.len ? ` <small class="text-muted">(${r3(it.saldo * it.len)} м)</small>` : "";
     const net = r3(it.saldo - it.base), netTxt = net > 0 ? "+" + net : String(net);
+    const net0 = net ? `, рух ${netTxt}` : "";
     tb.append(`<tr class="${it.saldo <= 0 ? "zero" : ""}">
-      <td data-l="Позиція" class="c-name">${esc(it.label)}</td><td data-l="Розмір">${esc(it.sub)}</td>
-      <td data-l="Було (таблиця)" class="num">${it.base} ${esc(it.unit)}</td>
-      <td data-l="Рух" class="num ${net < 0 ? "text-danger" : net > 0 ? "text-success" : "text-muted"}">${net ? netTxt : "—"}</td>
-      <td data-l="Залишок" class="num c-saldo"><b>${it.saldo}</b> ${esc(it.unit)}${total}</td>
-      <td data-l="Місце">${esc(it.place) || "—"}</td><td data-l="№">${esc(it.code)}</td>
+      <td class="c-name">${esc(it.label)}</td><td class="c-sz">${esc(it.sub)}</td>
+      <td class="c-bs num">${it.base} ${esc(it.unit)}</td>
+      <td class="c-mvn num ${net < 0 ? "text-danger" : net > 0 ? "text-success" : "text-muted"}">${net ? netTxt : "—"}</td>
+      <td class="num c-saldo"><b>${it.saldo}</b> ${esc(it.unit)}${total}</td>
+      <td class="c-pl">${esc(it.place) || "—"}</td><td class="c-no">${esc(it.code)}</td>
+      <td class="c-meta">${esc(it.sub)} · ${esc(it.place) || "—"} · ${esc(it.code)}</td>
+      <td class="c-base">було ${it.base} ${esc(it.unit)}${net0}</td>
       <td class="c-act"><button type="button" class="btn btn-sm btn-primary btn-mv openMv" data-id="${esc(it.id)}">Рух</button></td></tr>`);
   });
   const by = {}; list.forEach(it => by[it.unit] = r3((by[it.unit] || 0) + it.saldo));
